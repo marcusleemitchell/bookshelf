@@ -25,6 +25,7 @@ export const cacheKeys = {
   yearInReview: (year: number) => `stats:year:${year}`,
   health: 'health',
   notionStatus: 'notion:status',
+  preferences: 'preferences',
 } as const;
 
 /** Entries untouched for this long are pruned at start-up. */

@@ -32,6 +32,8 @@ export function idSequence(start = 1000): () => string {
 export interface TestServicesOptions {
   server?: MockServer;
   clock?: TestClock;
+  /** Cover pixels for the book page's colours; by default none (the fallback theme). */
+  sampleImage?: (src: string) => Promise<ArrayLike<number> | null>;
 }
 
 export function createTestServices(options: TestServicesOptions = {}): {
@@ -48,6 +50,7 @@ export function createTestServices(options: TestServicesOptions = {}): {
     now: clock.now,
     timeZone: TIME_ZONE,
     newId: idSequence(),
+    sampleImage: options.sampleImage ?? (() => Promise.resolve(null)),
   });
   return { services, server, clock };
 }

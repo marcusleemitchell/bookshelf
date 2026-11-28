@@ -1,11 +1,12 @@
 /**
- * Settings (SPEC §6.8): profile (change PIN, sign out), goals, tags, backup (JSON export via share sheet or
+ * Settings (SPEC §6.8): profile (change PIN, sign out), the book page layout, goals, tags, backup (JSON export via share sheet or
  * download, JSON import, Notion sync and status), the Bookpine import
  * (pick CSV → preview → confirm → result), server status and the offline
  * outbox (pending / failed changes, retry and discard).
  */
 import { useEffect, useState } from 'react';
 import {
+  DEFAULT_BOOK_LAYOUT,
   backupEnvelopeSchema,
   formatDate,
   goalListSchema,
@@ -24,6 +25,7 @@ import {
   type Tag,
 } from '../../../shared/index.ts';
 import { errorMessage } from '../api/client.ts';
+import { usePreferences } from '../app/bookTheme.ts';
 import {
   useAction,
   useOutboxCounts,
@@ -36,7 +38,7 @@ import { invalidate, showToast, signOut, syncNow } from '../app/services.ts';
 import { ActionError, PinField, ResourceView, ScreenHeader } from '../components/ui.tsx';
 import { todayKey } from '../lib/dates.ts';
 import { readFileText, saveTextFile } from '../lib/files.ts';
-import { GOAL_LABELS, plural } from '../lib/labels.ts';
+import { BOOK_LAYOUTS, GOAL_LABELS, plural } from '../lib/labels.ts';
 import { cacheKeys } from '../offline/cache.ts';
 import type { OutboxRecord } from '../offline/db.ts';
 import { PIN_MISMATCH, PIN_RULE } from './SignIn.tsx';
@@ -47,6 +49,7 @@ export function Settings() {
       <ScreenHeader title="Settings" />
       <div className="stack">
         <ProfileSection />
+        <AppearanceSection />
         <GoalsSection />
         <TagsSection />
         <BackupSection />
@@ -157,6 +160,53 @@ function ChangePinForm() {
         {busy ? 'Saving…' : 'Change PIN'}
       </button>
     </form>
+  );
+}
+
+// ------------------------------------------------------------------ Appearance
+
+/** The member's book-page layout (ADR 0013); saved on the server, so it needs a connection. */
+function AppearanceSection() {
+  const services = useServices();
+  const reachable = useReachable();
+  const preferences = usePreferences();
+  const { busy, error, run } = useAction();
+  const current = preferences.data?.bookLayout ?? DEFAULT_BOOK_LAYOUT;
+  return (
+    <section className="section" aria-labelledby="settings-appearance">
+      <h2 id="settings-appearance">Appearance</h2>
+      <div className="card stack-sm">
+        <fieldset className="layout-options" disabled={busy || !reachable}>
+          <legend>Book page layout</legend>
+          {BOOK_LAYOUTS.map((option) => (
+            <label key={option.value} className="layout-option">
+              <input
+                type="radio"
+                name="book-layout"
+                value={option.value}
+                checked={current === option.value}
+                onChange={() => {
+                  run(async () => {
+                    const saved = await services.api.putPreferences({ bookLayout: option.value });
+                    await services.cache.put(cacheKeys.preferences, saved);
+                    invalidate(services);
+                    showToast(services, `Book pages now use the ${option.label} layout.`);
+                  });
+                }}
+              />
+              <span className="layout-text">
+                <span className="layout-name">{option.label}</span>
+                <span className="small muted">{option.description}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {!reachable && (
+          <p className="small muted">Changing the layout needs a connection to the server.</p>
+        )}
+        <ActionError error={error} />
+      </div>
+    </section>
   );
 }
 

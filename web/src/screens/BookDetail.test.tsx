@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { noteCreateSchema } from '../../../shared/index.ts';
+import { deriveBookTheme } from '../lib/coverTheme.ts';
 import { IDS, hailMary, leGuin, makeFormat, makeNote, makeSession } from '../test/fixtures.ts';
 import { defaultRoutes, renderApp } from '../test/render.tsx';
 import { createMockServer, ok, type MockRequest, type RouteTable } from '../test/server.ts';
@@ -403,5 +404,122 @@ describe('Book detail', () => {
     server.offline = true;
     renderApp({ hash: '#/books/00000000-0000-4000-8000-000000009999', server });
     expect(await screen.findByText(/hasn’t been saved on this device/)).toBeInTheDocument();
+  });
+});
+
+describe('Book detail layouts (ADR 0013)', () => {
+  const root = document.documentElement;
+  /** A teal cover with a coral motif. */
+  const coverPixels = () => {
+    const out: number[] = [];
+    for (let i = 0; i < 900; i += 1) out.push(0x1f, 0x4e, 0x5a, 255);
+    for (let i = 0; i < 100; i += 1) out.push(0xe8, 0x73, 0x5a, 255);
+    return out;
+  };
+  const layoutRoute = (bookLayout: string): RouteTable => ({
+    'GET /api/me/preferences': ok({ bookLayout }),
+  });
+
+  it('uses the band layout by default and tints the screen with the cover’s colours', async () => {
+    const sampleImage = vi.fn(() => Promise.resolve(coverPixels()));
+    const { container, user } = renderApp({ hash, routes: bookRoutes(), sampleImage });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' }),
+    ).toBeInTheDocument();
+    expect(container.querySelector('.book-page-band .band-hero')).not.toBeNull();
+    expect(screen.getByText('Ursula K. Le Guin')).toHaveClass('band-authors');
+    await waitFor(() => {
+      expect(root.style.getPropertyValue('--book-light-band')).toBe('#1f4e5a');
+    });
+    expect(root).toHaveAttribute('data-book-theme');
+    expect(root.style.getPropertyValue('--book-dark-bg')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(sampleImage).toHaveBeenCalledWith(leGuin().coverSrc);
+
+    // Leaving the book restores the app's colours; coming back reuses the sample.
+    await user.click(screen.getByRole('link', { name: 'Back' }));
+    await waitFor(() => {
+      expect(root).not.toHaveAttribute('data-book-theme');
+    });
+    expect(root.style.getPropertyValue('--book-light-band')).toBe('');
+    window.location.hash = hash;
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    await waitFor(() => {
+      expect(root.style.getPropertyValue('--book-light-band')).toBe('#1f4e5a');
+    });
+    expect(sampleImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the ambient layout with the blurred cover behind the page', async () => {
+    const { container } = renderApp({
+      hash,
+      routes: bookRoutes(layoutRoute('ambient')),
+      sampleImage: () => Promise.resolve(coverPixels()),
+    });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    expect(container.querySelector('.ambient-hero')).not.toBeNull();
+    expect(container.querySelector('.book-ambient img')).toHaveAttribute('src', leGuin().coverSrc);
+    const chips = screen.getByRole('list', { name: 'Shelf, rating and formats' });
+    expect(within(chips).getByText('Reading')).toBeInTheDocument();
+    expect(within(chips).getByText('Physical')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(root).toHaveAttribute('data-book-theme');
+    });
+  });
+
+  it('shows the halo layout with the progress figure, and without it when unknown', async () => {
+    const first = renderApp({ hash, routes: bookRoutes(layoutRoute('halo')) });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    expect(first.container.querySelector('.halo-percent')).toHaveTextContent('40%');
+    first.unmount();
+
+    const second = renderApp({
+      hash,
+      routes: bookRoutes({
+        ...layoutRoute('halo'),
+        'GET /api/books/:id': ok(leGuin({ progressPercent: null, rating: 4.5, formats: [] })),
+      }),
+    });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    expect(second.container.querySelector('.halo-percent')).toBeNull();
+    const chips = screen.getByRole('list', { name: 'Shelf, rating and formats' });
+    expect(within(chips).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(chips).getByLabelText('Rated 4½ stars')).toBeInTheDocument();
+  });
+
+  it('keeps the classic page in the app’s own colours', async () => {
+    const sampleImage = vi.fn(() => Promise.resolve(coverPixels()));
+    const { container } = renderApp({
+      hash,
+      routes: bookRoutes(layoutRoute('classic')),
+      sampleImage,
+    });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    await screen.findByText('“Light is the left hand of darkness.”');
+    expect(container.querySelector('.book-hero')).not.toBeNull();
+    expect(root).not.toHaveAttribute('data-book-theme');
+    expect(sampleImage).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the app’s green without a cover or when the cover can’t be read', async () => {
+    const fallback = deriveBookTheme(null).light.accent;
+    const first = renderApp({
+      hash,
+      routes: bookRoutes({ 'GET /api/books/:id': ok(leGuin({ coverSrc: null })) }),
+    });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    await waitFor(() => {
+      expect(root.style.getPropertyValue('--book-light-accent')).toBe(fallback);
+    });
+    first.unmount();
+
+    renderApp({
+      hash,
+      routes: bookRoutes(),
+      sampleImage: () => Promise.reject(new Error('decode failed')),
+    });
+    await screen.findByRole('heading', { level: 2, name: 'The Left Hand of Darkness' });
+    await waitFor(() => {
+      expect(root.style.getPropertyValue('--book-light-accent')).toBe(fallback);
+    });
   });
 });
