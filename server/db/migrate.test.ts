@@ -80,8 +80,9 @@ describe('migrate', () => {
         '0005_members',
         '0006_admin',
         '0007_member_data',
+        '0008_member_preferences',
       ],
-      version: 7,
+      version: 8,
     });
     expect(tables()).toEqual([
       'active_timer',
@@ -110,6 +111,7 @@ describe('migrate', () => {
       { version: 5, name: 'members', applied_at: '2026-11-14T12:00:00.000Z' },
       { version: 6, name: 'admin', applied_at: '2026-11-14T12:00:00.000Z' },
       { version: 7, name: 'member_data', applied_at: '2026-11-14T12:00:00.000Z' },
+      { version: 8, name: 'member_preferences', applied_at: '2026-11-14T12:00:00.000Z' },
     ]);
     expect(db.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
     expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
@@ -245,7 +247,10 @@ describe('migrate', () => {
       ].map((table) => [table, rows(table)]),
     );
 
-    expect(migrate(db).applied).toEqual(['0006_admin', '0007_member_data']);
+    expect(migrate(db, shippedMigrationsUpTo(7)).applied).toEqual([
+      '0006_admin',
+      '0007_member_data',
+    ]);
 
     expect(db.prepare('SELECT id, is_admin FROM members ORDER BY created_at').all()).toEqual([
       { id: 'gone', is_admin: 0 },
@@ -328,6 +333,33 @@ describe('migrate', () => {
       db.exec(`UPDATE book_notes SET shared = 2 WHERE id = 'n1'`);
     }).toThrow(/CHECK/);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  it('gives every existing member the default Book detail layout and refuses unknown ones', () => {
+    migrate(db, shippedMigrationsUpTo(7));
+    const owner = db.prepare('SELECT id, updated_at FROM members').get() as {
+      id: string;
+      updated_at: string;
+    };
+    db.exec(`INSERT INTO members (id, name, role, created_at, updated_at, deleted_at)
+      VALUES ('gone', 'Former', 'child', '${T}', '${T}', '${T}');`);
+    const before = db.prepare('SELECT * FROM members ORDER BY created_at, id').all();
+
+    expect(migrate(db).applied).toEqual(['0008_member_preferences']);
+
+    expect(db.prepare('SELECT * FROM members ORDER BY created_at, id').all()).toEqual(
+      before.map((row) => ({ ...row, book_layout: 'band' })),
+    );
+    expect(db.prepare('SELECT updated_at FROM members WHERE id = ?').get(owner.id)).toEqual({
+      updated_at: owner.updated_at,
+    });
+    db.exec(`UPDATE members SET book_layout = 'classic' WHERE id = '${owner.id}'`);
+    expect(() => {
+      db.exec(`UPDATE members SET book_layout = 'grid' WHERE id = '${owner.id}'`);
+    }).toThrow(/CHECK/);
+    expect(() => {
+      db.exec(`UPDATE members SET book_layout = NULL WHERE id = '${owner.id}'`);
+    }).toThrow(/NOT NULL/);
   });
 
   it('is idempotent and applies only new migrations', () => {

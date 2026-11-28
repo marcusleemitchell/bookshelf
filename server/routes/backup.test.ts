@@ -115,6 +115,7 @@ describe('GET /api/backup/export', () => {
         name: 'Owner',
         role: 'parent',
         isAdmin: true,
+        bookLayout: 'band',
         createdAt: env.owner.createdAt,
         updatedAt: env.owner.updatedAt,
         deletedAt: null,
@@ -377,6 +378,85 @@ describe('POST /api/backup/import', () => {
     expect((await jo.request<BookDetail[]>('GET', '/api/books')).body).toEqual([
       expect.objectContaining({ status: 'finished', rating: 5, tagIds: [tag.id] }),
     ]);
+  });
+
+  it('restores each member’s Book detail layout, adding new members with theirs', async () => {
+    const jo = env.addMember({ name: 'Jo' });
+    await env.request('PUT', '/api/me/preferences', { bookLayout: 'halo' });
+    await jo.request('PUT', '/api/me/preferences', { bookLayout: 'classic' });
+    const exported = (await env.request<FamilyBackupEnvelope>('GET', '/api/backup/export')).body;
+    expect(exported.data.members.map((m) => [m.name, m.bookLayout])).toEqual([
+      ['Owner', 'halo'],
+      ['Jo', 'classic'],
+    ]);
+
+    await env.request('PUT', '/api/me/preferences', { bookLayout: 'ambient' });
+    await jo.request('PUT', '/api/me/preferences', { bookLayout: 'band' });
+    const kit = {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      name: 'Kit',
+      role: 'child',
+      isAdmin: false,
+      bookLayout: 'ambient',
+      // Older than the owner (created when the test database was migrated).
+      createdAt: '2020-01-01T10:00:00.000Z',
+      updatedAt: '2020-01-01T10:00:00.000Z',
+      deletedAt: null,
+    } as const;
+    const res = await env.request('POST', '/api/backup/import', {
+      ...exported,
+      data: { ...exported.data, members: [...exported.data.members, kit] },
+    });
+    expect(res.status).toBe(200);
+
+    const layout = async (request: TestEnv['request']) =>
+      (await request<{ bookLayout: string }>('GET', '/api/me/preferences')).body.bookLayout;
+    expect(await layout(env.request)).toBe('halo');
+    expect(await layout(jo.request)).toBe('classic');
+    const again = (await env.request<FamilyBackupEnvelope>('GET', '/api/backup/export')).body;
+    expect(again.data.members).toEqual([kit, ...exported.data.members]);
+  });
+
+  it('restores members of a backup from before layouts with the default layout', async () => {
+    const jo = env.addMember({ name: 'Jo' });
+    const exported = (await env.request<FamilyBackupEnvelope>('GET', '/api/backup/export')).body;
+    await env.request('PUT', '/api/me/preferences', { bookLayout: 'halo' });
+    await jo.request('PUT', '/api/me/preferences', { bookLayout: 'classic' });
+    const kit = {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      name: 'Kit',
+      role: 'child',
+      isAdmin: false,
+      // Older than the owner (created when the test database was migrated).
+      createdAt: '2020-01-01T10:00:00.000Z',
+      updatedAt: '2020-01-01T10:00:00.000Z',
+      deletedAt: null,
+    };
+    // Schema version 7: members have no `bookLayout`.
+    const members = [
+      ...exported.data.members.map(({ bookLayout: _bookLayout, ...member }) => member),
+      kit,
+    ];
+    const res = await env.request('POST', '/api/backup/import', {
+      ...exported,
+      schemaVersion: 7,
+      data: { ...exported.data, members },
+    });
+    expect(res.status).toBe(200);
+    const again = (await env.request<FamilyBackupEnvelope>('GET', '/api/backup/export')).body;
+    expect(again.data.members.map((m) => [m.name, m.bookLayout])).toEqual([
+      ['Kit', 'band'],
+      ['Owner', 'band'],
+      ['Jo', 'band'],
+    ]);
+  });
+
+  it('keeps the owner’s layout when restoring a backup from before family profiles', async () => {
+    await env.request('PUT', '/api/me/preferences', { bookLayout: 'ambient' });
+    expect((await env.request('POST', '/api/backup/import', BACKUP_V5)).status).toBe(200);
+    expect((await env.request('GET', '/api/me/preferences')).body).toEqual({
+      bookLayout: 'ambient',
+    });
   });
 
   it('refuses a backup that leaves no admin or links another member’s tag', async () => {

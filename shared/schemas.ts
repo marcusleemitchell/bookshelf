@@ -335,6 +335,19 @@ export type PinChange = z.infer<typeof pinChangeSchema>;
 export const signInResponseSchema = z.object({ member: memberProfileSchema });
 export type SignInResponse = z.infer<typeof signInResponseSchema>;
 
+/**
+ * How Book detail is laid out (ADR 0013). `band`, `ambient` and `halo` tint
+ * the page with colours taken from the book's cover; `classic` is the
+ * original untinted page.
+ */
+export const bookLayoutSchema = z.enum(['band', 'ambient', 'halo', 'classic']);
+export type BookLayout = z.infer<typeof bookLayoutSchema>;
+export const DEFAULT_BOOK_LAYOUT: BookLayout = 'band';
+
+/** The signed-in member's display preferences: `GET`/`PUT /api/me/preferences`. */
+export const preferencesSchema = z.object({ bookLayout: bookLayoutSchema });
+export type Preferences = z.infer<typeof preferencesSchema>;
+
 // ---------------------------------------------------------------------------
 // Lookup
 // ---------------------------------------------------------------------------
@@ -929,6 +942,8 @@ export const backupMemberSchema = z.object({
   name: z.string().trim().min(1).max(50),
   role: memberRoleSchema,
   isAdmin: z.boolean(),
+  /** Absent before schema version 8: restores as the default layout. */
+  bookLayout: bookLayoutSchema.default(DEFAULT_BOOK_LAYOUT),
   ...timestamps,
 });
 export type BackupMember = z.infer<typeof backupMemberSchema>;
