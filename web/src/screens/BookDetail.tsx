@@ -3,6 +3,8 @@
  * chart over time, the sessions list, notes & quotes, tags, rating, status
  * and rereads. Status, rating and notes work offline (outbox); the other
  * edits need the server. Parents and admins get "Edit details" (EditBook).
+ * The top of the page follows the member's layout and, except in the classic
+ * layout, the page takes its colours from the cover (ADR 0013).
  */
 import { useState } from 'react';
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
@@ -21,6 +23,7 @@ import {
   timerResponseSchema,
   type BookDetail,
   type BookFormat,
+  type BookLayout,
   type BookNote,
   type FormatType,
   type NoteKind,
@@ -34,6 +37,7 @@ import {
   storeDetail,
   updateBookProgress,
 } from '../app/actions.ts';
+import { useApplyBookTheme, useBookLayout, useBookTheme } from '../app/bookTheme.ts';
 import { useAction, useCanEditCatalogue, useResource, useServices } from '../app/hooks.ts';
 import { invalidate } from '../app/services.ts';
 import { ChartFigure, DataTable, chartColours } from '../components/charts.tsx';
@@ -60,13 +64,21 @@ export function BookDetailScreen({ bookId }: { bookId: string }) {
   const detail = useResource(cacheKeys.book(bookId), bookDetailSchema, (api) =>
     api.getBook(bookId),
   );
+  const layout = useBookLayout();
+  useApplyBookTheme(useBookTheme(detail.data?.coverSrc, layout));
+  const ambientCover = layout === 'ambient' ? detail.data?.coverSrc : null;
   return (
-    <>
+    <div className={`book-page book-page-${layout}`} data-layout={layout}>
+      {ambientCover && (
+        <div className="book-ambient" aria-hidden="true">
+          <img src={ambientCover} alt="" />
+        </div>
+      )}
       <ScreenHeader title={detail.data?.title ?? 'Book'} back={paths.library()} />
       <ResourceView resource={detail} loadingLabel="Loading the book…">
-        {(book) => <BookBody book={book} />}
+        {(book) => <BookBody book={book} layout={layout} />}
       </ResourceView>
-    </>
+    </div>
   );
 }
 
@@ -85,7 +97,109 @@ function progressText(book: BookDetail, timeZone: string): string {
   return 'No progress recorded for this read yet.';
 }
 
-function BookBody({ book }: { book: BookDetail }) {
+function authorsLine(book: BookDetail): string {
+  return book.authors.join(', ') || 'Unknown author';
+}
+
+function formatsLine(book: BookDetail): string {
+  return book.formats.map((f) => FORMAT_LABELS[f.format]).join(' · ');
+}
+
+function RatingStars({ rating }: { rating: number | null }) {
+  if (rating === null) return null;
+  return (
+    <p className="rating-stars" aria-label={`Rated ${ratingLabel(rating)}`}>
+      {ratingStars(rating)}
+    </p>
+  );
+}
+
+/** Shelf, rating and formats as small pills (Ambient and Halo heroes). */
+function BookChips({ book }: { book: BookDetail }) {
+  const formats = formatsLine(book);
+  return (
+    <ul className="book-chips" aria-label="Shelf, rating and formats">
+      <li className="book-chip book-chip-accent">{STATUS_LABELS[book.status]}</li>
+      {book.rating !== null && (
+        <li className="book-chip book-chip-accent">
+          <RatingStars rating={book.rating} />
+        </li>
+      )}
+      {formats && <li className="book-chip">{formats}</li>}
+    </ul>
+  );
+}
+
+/**
+ * The top of Book detail in the member's layout (ADR 0013). Every layout
+ * shows the same facts: cover, title, subtitle, authors, rating and formats.
+ */
+function BookHero({ book, layout }: { book: BookDetail; layout: BookLayout }) {
+  const cover = <Cover src={book.coverSrc} title={book.title} size="lg" />;
+  const subtitle = book.subtitle && <p className="book-subtitle">{book.subtitle}</p>;
+  switch (layout) {
+    case 'band':
+      return (
+        <div className="band-hero">
+          <div className="band-text">
+            <p className="band-kicker">{STATUS_LABELS[book.status]}</p>
+            <h2>{book.title}</h2>
+            {subtitle}
+            <p className="band-authors">{authorsLine(book)}</p>
+          </div>
+          <div className="band-cover">{cover}</div>
+          <div className="band-meta">
+            <RatingStars rating={book.rating} />
+            <p className="small muted">{formatsLine(book)}</p>
+          </div>
+        </div>
+      );
+    case 'ambient':
+      return (
+        <div className="ambient-hero">
+          {cover}
+          <h2>{book.title}</h2>
+          {subtitle}
+          <p className="muted">{authorsLine(book)}</p>
+          <BookChips book={book} />
+        </div>
+      );
+    case 'halo':
+      return (
+        <div className="halo-hero">
+          <div className="halo-top">
+            {cover}
+            {book.progressPercent !== null && (
+              <p className="halo-figure">
+                <span className="halo-percent">{formatPercent(book.progressPercent)}</span>
+                <span className="small muted"> read</span>
+              </p>
+            )}
+          </div>
+          <h2>{book.title}</h2>
+          {subtitle}
+          <p className="muted">{authorsLine(book)}</p>
+          <span className="halo-rule" aria-hidden="true" />
+          <BookChips book={book} />
+        </div>
+      );
+    case 'classic':
+      return (
+        <div className="book-hero">
+          {cover}
+          <div className="info">
+            <h2>{book.title}</h2>
+            {book.subtitle && <p className="muted">{book.subtitle}</p>}
+            <p>{authorsLine(book)}</p>
+            <RatingStars rating={book.rating} />
+            <p className="small muted">{formatsLine(book)}</p>
+          </div>
+        </div>
+      );
+  }
+}
+
+function BookBody({ book, layout }: { book: BookDetail; layout: BookLayout }) {
   const services = useServices();
   const { timeZone } = services;
   const sessions = useResource(cacheKeys.bookSessions(book.id), sessionListSchema, (api) =>
@@ -96,22 +210,7 @@ function BookBody({ book }: { book: BookDetail }) {
 
   return (
     <div className="stack">
-      <div className="book-hero">
-        <Cover src={book.coverSrc} title={book.title} size="lg" />
-        <div className="info">
-          <h2>{book.title}</h2>
-          {book.subtitle && <p className="muted">{book.subtitle}</p>}
-          <p>{book.authors.join(', ') || 'Unknown author'}</p>
-          {book.rating !== null && (
-            <p className="rating-stars" aria-label={`Rated ${ratingLabel(book.rating)}`}>
-              {ratingStars(book.rating)}
-            </p>
-          )}
-          <p className="small muted">
-            {book.formats.map((f) => FORMAT_LABELS[f.format]).join(' · ')}
-          </p>
-        </div>
-      </div>
+      <BookHero book={book} layout={layout} />
 
       <div className="grid-2">
         <div className="field">

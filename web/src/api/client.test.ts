@@ -178,6 +178,19 @@ describe('createApiClient', () => {
     });
   });
 
+  it('reads and saves the member’s preferences', async () => {
+    const server = createMockServer({
+      'GET /api/me/preferences': ok({ bookLayout: 'band' }),
+      'PUT /api/me/preferences': (req) => ({ body: req.body }),
+    });
+    const api = createApiClient({ fetch: server.fetch });
+    await expect(api.getPreferences()).resolves.toEqual({ bookLayout: 'band' });
+    await expect(api.putPreferences({ bookLayout: 'halo' })).resolves.toEqual({
+      bookLayout: 'halo',
+    });
+    expect(server.callsTo('PUT', '/api/me/preferences')[0]?.body).toEqual({ bookLayout: 'halo' });
+  });
+
   it('reports an ended session, but not a wrong PIN, as signed out', async () => {
     const server = createMockServer({
       'GET /api/books': () => apiError(401, 'unauthorised', 'Sign in to continue'),

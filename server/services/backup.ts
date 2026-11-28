@@ -3,9 +3,9 @@
  * envelope, and all-or-nothing import that always writes a pre-import
  * snapshot first.
  *
- * - A backup holds the catalogue (books, formats), the members (profile and
- *   admin flag only: never PIN hashes, failed attempts, locks or sign-in
- *   sessions), every member's shelf entries (with their tag links) and their
+ * - A backup holds the catalogue (books, formats), the members (profile,
+ *   admin flag and Book detail layout only: never PIN hashes, failed
+ *   attempts, locks or sign-in sessions), every member's shelf entries (with their tag links) and their
  *   reads, sessions, notes, tags, goals, timers and import provenance, each
  *   with its `memberId`. Soft-deleted rows are included, and so is import
  *   provenance (so a restored library can still be re-imported without
@@ -13,7 +13,8 @@
  * - Import replaces all user data: the catalogue and every member's personal
  *   data. Members are upserted by id, keeping existing PIN hashes; members
  *   missing from the database are added without a PIN; members absent from
- *   the backup are kept, without personal data.
+ *   the backup are kept, without personal data. A member from a backup
+ *   older than schema version 8 has no layout and restores as `band`.
  * - A backup from before family profiles (schema version below
  *   {@link FAMILY_BACKUP_VERSION}) restores every row into the owner, with
  *   the books' status, rating and tags becoming the owner's shelf entries.

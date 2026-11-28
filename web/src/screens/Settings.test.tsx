@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   backupEnvelopeSchema,
+  preferencesSchema,
   tagListSchema,
   type NotionRunResult,
 } from '../../../shared/index.ts';
@@ -104,6 +105,54 @@ describe('Settings', () => {
       newPin: '1357',
     });
     expect(panel.getByLabelText('Current PIN')).toHaveValue('');
+  });
+
+  it('chooses the book page layout and saves it to the member’s preferences', async () => {
+    let saved: unknown = { bookLayout: 'ambient' };
+    const { user, server, services } = renderApp({
+      hash: '#/settings',
+      routes: {
+        'GET /api/me/preferences': () => ({ body: saved }),
+        'PUT /api/me/preferences': (req) => {
+          saved = req.body;
+          return { body: saved };
+        },
+      },
+    });
+    await screen.findByRole('heading', { name: 'Appearance' });
+    const panel = within(section('Appearance'));
+    expect(await panel.findByRole('radio', { name: /^Ambient/ })).toBeChecked();
+    expect(panel.getByRole('radio', { name: /^Band/ })).not.toBeChecked();
+
+    await user.click(panel.getByRole('radio', { name: /^Halo/ }));
+    expect(await screen.findByText('Book pages now use the Halo layout.')).toBeInTheDocument();
+    expect(server.callsTo('PUT', '/api/me/preferences')[0]?.body).toEqual({ bookLayout: 'halo' });
+    expect(await services.cache.get(cacheKeys.preferences, preferencesSchema)).toEqual({
+      bookLayout: 'halo',
+    });
+    expect(panel.getByRole('radio', { name: /^Halo/ })).toBeChecked();
+  });
+
+  it('shows layout errors and needs the server to change the layout', async () => {
+    const { user, server, services } = renderApp({
+      hash: '#/settings',
+      routes: {
+        'PUT /api/me/preferences': () => apiError(500, 'internal_error', 'Could not save'),
+      },
+    });
+    await screen.findByRole('heading', { name: 'Appearance' });
+    const panel = within(section('Appearance'));
+    // Before the server answers, the default layout is shown.
+    expect(panel.getByRole('radio', { name: /^Band/ })).toBeChecked();
+    await user.click(panel.getByRole('radio', { name: /^Classic/ }));
+    expect(await panel.findByText('Could not save')).toBeInTheDocument();
+
+    server.offline = true;
+    services.connectivity.set(false);
+    expect(
+      await panel.findByText('Changing the layout needs a connection to the server.'),
+    ).toBeInTheDocument();
+    expect(panel.getByRole('radio', { name: /^Halo/ })).toBeDisabled();
   });
 
   it('signs out, forgetting cached data but keeping queued changes', async () => {

@@ -7,6 +7,7 @@
 import type { AuthState, MemberProfile } from '../../../shared/index.ts';
 import { createApiClient, type ApiClient } from '../api/client.ts';
 import { newId } from '../lib/ids.ts';
+import { sampleImage } from '../lib/sampleImage.ts';
 import { ReadModelCache } from '../offline/cache.ts';
 import { DEFAULT_DB_NAME, openLocalDb, type LocalDb } from '../offline/db.ts';
 import { Outbox } from '../offline/outbox.ts';
@@ -40,6 +41,8 @@ export interface Services {
   /** IANA timezone used to show dates and pick "today" (the device's own). */
   timeZone: string;
   newId: () => string;
+  /** Reads a same-origin image's RGBA pixels (cover colours, ADR 0013); null when it can't. */
+  sampleImage: (src: string) => Promise<ArrayLike<number> | null>;
 }
 
 export interface ServiceOptions {
@@ -48,6 +51,7 @@ export interface ServiceOptions {
   now?: () => Date;
   timeZone?: string;
   newId?: () => string;
+  sampleImage?: (src: string) => Promise<ArrayLike<number> | null>;
 }
 
 export function deviceTimeZone(): string {
@@ -82,6 +86,7 @@ export function createServices(options: ServiceOptions = {}): Services {
     now,
     timeZone: options.timeZone ?? deviceTimeZone(),
     newId: options.newId ?? newId,
+    sampleImage: options.sampleImage ?? sampleImage,
   };
 }
 

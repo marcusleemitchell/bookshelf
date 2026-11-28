@@ -1,8 +1,9 @@
 /**
- * Family members and their sign-in sessions (ADR 0010). Neither is synced;
- * backups hold members' profiles (never PIN state) but no sessions.
+ * Family members, their preferences and their sign-in sessions (ADR 0010,
+ * ADR 0013). Neither members nor sessions are synced; backups hold members'
+ * profiles and preferences (never PIN state) but no sessions.
  */
-import type { MemberRole } from '../../shared/index.ts';
+import type { BookLayout, MemberRole } from '../../shared/index.ts';
 import { all, run, type Db, type SqlValue } from '../db/database.ts';
 
 export interface MemberRow {
@@ -11,6 +12,8 @@ export interface MemberRow {
   role: MemberRole;
   /** Admins see and change every member's data except private notes (ADR 0010). */
   isAdmin: boolean;
+  /** How the member's Book detail page is laid out (ADR 0013). */
+  bookLayout: BookLayout;
   pinHash: string | null;
   failedPinAttempts: number;
   lockedUntil: string | null;
@@ -18,7 +21,8 @@ export interface MemberRow {
   updatedAt: string;
 }
 
-const MEMBER_COLUMNS = `id, name, role, is_admin AS isAdmin, pin_hash AS pinHash,
+const MEMBER_COLUMNS = `id, name, role, is_admin AS isAdmin, book_layout AS bookLayout,
+  pin_hash AS pinHash,
   failed_pin_attempts AS failedPinAttempts, locked_until AS lockedUntil,
   created_at AS createdAt, updated_at AS updatedAt`;
 
@@ -50,12 +54,13 @@ export function findOwner(db: Db): MemberRow | null {
   return selectMembers(db, 'is_admin = 1 AND deleted_at IS NULL')[0] ?? null;
 }
 
-/** A member in a backup: profile fields and timestamps, never PIN state or sessions. */
+/** A member in a backup: profile fields, preferences and timestamps, never PIN state or sessions. */
 export interface MemberRecord {
   id: string;
   name: string;
   role: MemberRole;
   isAdmin: boolean;
+  bookLayout: BookLayout;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -65,30 +70,32 @@ export interface MemberRecord {
 export function listMemberRecords(db: Db): MemberRecord[] {
   return all<Omit<MemberRecord, 'isAdmin'> & { isAdmin: number }>(
     db,
-    `SELECT id, name, role, is_admin AS isAdmin, created_at AS createdAt,
-       updated_at AS updatedAt, deleted_at AS deletedAt
+    `SELECT id, name, role, is_admin AS isAdmin, book_layout AS bookLayout,
+       created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
      FROM members ORDER BY created_at, id`,
   ).map((row) => ({ ...row, isAdmin: row.isAdmin === 1 }));
 }
 
 /**
  * Restores a member from a backup: inserts it without a PIN, or updates the
- * profile fields of an existing member while keeping its PIN hash, failed
- * attempts, lock and sign-in sessions.
+ * profile fields and preferences of an existing member while keeping its PIN
+ * hash, failed attempts, lock and sign-in sessions.
  */
 export function upsertMemberRecord(db: Db, member: MemberRecord): void {
   run(
     db,
-    `INSERT INTO members (id, name, role, is_admin, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO members (id, name, role, is_admin, book_layout, created_at, updated_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role,
-       is_admin = excluded.is_admin, created_at = excluded.created_at,
-       updated_at = excluded.updated_at, deleted_at = excluded.deleted_at`,
+       is_admin = excluded.is_admin, book_layout = excluded.book_layout,
+       created_at = excluded.created_at, updated_at = excluded.updated_at,
+       deleted_at = excluded.deleted_at`,
     [
       member.id,
       member.name,
       member.role,
       member.isAdmin ? 1 : 0,
+      member.bookLayout,
       member.createdAt,
       member.updatedAt,
       member.deletedAt,
@@ -116,6 +123,11 @@ export function parentHasPin(db: Db): boolean {
 
 export function setMemberName(db: Db, id: string, name: string, at: string): void {
   run(db, 'UPDATE members SET name = ?, updated_at = ? WHERE id = ?', [name, at, id]);
+}
+
+/** Stores how the member's Book detail page is laid out (ADR 0013). */
+export function setMemberBookLayout(db: Db, id: string, bookLayout: BookLayout, at: string): void {
+  run(db, 'UPDATE members SET book_layout = ?, updated_at = ? WHERE id = ?', [bookLayout, at, id]);
 }
 
 /** Stores a new PIN hash and clears any failed attempts or lock. */

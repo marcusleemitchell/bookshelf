@@ -7,6 +7,7 @@ import {
   formatAudioPosition,
   parseAudioPosition,
   type BookFormat,
+  type BookLayout,
   type BookStatus,
   type FormatType,
   type GoalKind,
@@ -22,6 +23,30 @@ export const STATUS_LABELS: Record<BookStatus, string> = {
   finished: 'Finished',
   dnf: 'Did not finish',
 };
+
+/** Book detail layouts in the order Settings offers them (ADR 0013). */
+export const BOOK_LAYOUTS: readonly { value: BookLayout; label: string; description: string }[] = [
+  {
+    value: 'band',
+    label: 'Band',
+    description: 'A block in the cover’s main colour, with the cover overlapping its edge.',
+  },
+  {
+    value: 'ambient',
+    label: 'Ambient',
+    description: 'A soft, blurred glow of the cover behind the title.',
+  },
+  {
+    value: 'halo',
+    label: 'Halo',
+    description: 'A quiet page; the cover casts a coloured glow beside your progress.',
+  },
+  {
+    value: 'classic',
+    label: 'Classic',
+    description: 'The original page, in the app’s own colours.',
+  },
+];
 
 export const STATUS_ORDER: readonly BookStatus[] = [
   'reading',

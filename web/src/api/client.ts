@@ -31,6 +31,7 @@ import {
   noteListSchema,
   notionRunResultSchema,
   notionStatusSchema,
+  preferencesSchema,
   readSchema,
   sessionListSchema,
   signInResponseSchema,
@@ -55,6 +56,7 @@ import {
   type NoteCreate,
   type NoteUpdate,
   type PinChange,
+  type Preferences,
   type ReadCreate,
   type SessionCreate,
   type SessionListQuery,
@@ -256,6 +258,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
     changePin: async (body: PinChange) => {
       await send('PUT', '/auth/pin', undefined, body, undefined);
     },
+
+    getPreferences: () => request('GET', '/me/preferences', { schema: preferencesSchema }),
+    putPreferences: (body: Preferences) =>
+      request('PUT', '/me/preferences', { body, schema: preferencesSchema }),
 
     lookupIsbn: (isbn: string) =>
       request('GET', `/lookup/isbn/${id(isbn)}`, { schema: bookCandidateSchema }),

@@ -47,6 +47,7 @@ export function defaultRoutes(): RouteTable {
     'GET /api/health': ok(health),
     'GET /api/auth/state': ok(authState()),
     'GET /api/backup/notion/status': ok(notionStatus),
+    'GET /api/me/preferences': ok({ bookLayout: 'band' }),
   };
 }
 
@@ -58,12 +59,20 @@ export interface AppHarness extends RenderResult {
 }
 
 export function renderApp(
-  options: { hash?: string; routes?: RouteTable; server?: MockServer; clock?: TestClock } = {},
+  options: {
+    hash?: string;
+    routes?: RouteTable;
+    server?: MockServer;
+    clock?: TestClock;
+    /** Cover pixels for the book page's colours (ADR 0013); none by default. */
+    sampleImage?: (src: string) => Promise<ArrayLike<number> | null>;
+  } = {},
 ): AppHarness {
   const server = options.server ?? createMockServer({ ...defaultRoutes(), ...options.routes });
   const { services, clock } = createTestServices({
     server,
     ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.sampleImage ? { sampleImage: options.sampleImage } : {}),
   });
   window.location.hash = options.hash ?? '#/';
   const user = userEvent.setup();
